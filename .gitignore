@@ -1,0 +1,40 @@
+# Roblox Studio files
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxmx
+*.rbxl.lock
+*.rbxlx.lock
+
+# Rojo generated files
+sourcemap.json
+
+# Dependencies
+Packages/
+DevPackages/
+ServerPackages/
+node_modules/
+
+# Build and test outputs
+build/
+dist/
+coverage/
+*.log
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# AI local settings
+.claude/settings.local.json
