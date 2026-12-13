@@ -27,9 +27,10 @@ coverage/
 !.env.example
 
 # IDE / Editor
-.vscode/
-.idea/
-*.swp
+# VSCode
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 
 # OS
 .DS_Store
@@ -41,3 +42,7 @@ Desktop.ini
 
 # my Local txt
 .txt
+
+# Generated files
+sourcemap.json
+roblox.yml

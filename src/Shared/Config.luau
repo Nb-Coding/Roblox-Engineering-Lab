@@ -1,5 +1,5 @@
 --!strict
-local Config ={
+local Config = {
     ProjectName = "Roblox Engineering Lab",
     Version = "0.1.0",
 }
