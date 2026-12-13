@@ -1,0 +1,10 @@
+Prefix  /用途
+feat:	新機能の追加
+fix:	バグ修正
+docs:	ドキュメントの変更
+refactor:	挙動を変えないコード改善
+test:	テストの追加・修正
+perf:	パフォーマンス改善
+chore:	開発環境や設定の変更
+build:	ビルド関連の変更
+ci:	CI/CD関連の変更

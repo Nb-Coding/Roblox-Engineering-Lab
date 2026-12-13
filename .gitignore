@@ -38,3 +38,6 @@ Desktop.ini
 
 # AI local settings
 .claude/settings.local.json
+
+# my Local txt
+.txt

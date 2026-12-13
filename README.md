@@ -84,3 +84,55 @@ Background:
 - JavaScript / TypeScript
 - Luau
 - 3D Modeling with Blender
+
+## Getting Started
+
+### Prerequisites
+
+- Roblox Studio
+- Rokit
+- Rojo Studio Plugin
+
+### Install Development Tools
+
+```sh
+rokit install
+```
+
+### Build
+
+```sh
+rojo build -o EngineeringLab.rbxl
+```
+
+### Development
+
+```sh
+rojo serve
+```
+
+Open EngineeringLab.rbxl in Roblox Studio
+and connect using the Rojo plugin.
+
+### Smoke Test
+
+Start a Play session in Roblox Studio.
+
+Expected output:
+
+- Server initialized successfully
+- Client initialized successfully
+
+## Smoke Test Results
+
+Tested: 2026-12-13
+
+| Test Case               | Result |
+| ----------------------- | ------ |
+| Rojo Build              | PASS   |
+| Server Script Execution | PASS   |
+| Client Script Execution | PASS   |
+| Shared Module Loading   | PASS   |
+| Rojo Live Sync          | PASS   |
+
+Development server port: 34873
