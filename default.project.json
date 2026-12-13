@@ -10,6 +10,9 @@
     "ServerScriptService": {
       "EngineeringLab": {
         "$path": "src/Server"
+      },
+      "EngineeringLabTests": {
+        "$path": "tests"
       }
     },
     "StarterPlayer": {

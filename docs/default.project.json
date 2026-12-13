@@ -1,0 +1,26 @@
+{
+  "name": "Roblox-Engineering-Lab",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "EngineeringLab": {
+        "$path": "src/Shared"
+      }
+    },
+    "ServerScriptService": {
+      "EngineeringLab": {
+        "$path": "src/Server"
+      },
+      "EngineeringLabTests": {
+        "$path": "tests"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "EngineeringLab": {
+          "$path": "src/Client"
+        }
+      }
+    }
+  }
+}
