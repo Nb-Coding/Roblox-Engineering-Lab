@@ -6,11 +6,11 @@ export type TransitionMap = {
 
 local StateMachine = {}
 
--- constructor for the StateMachine
-function StateMachine.new(initialState: string, transitions: TransitionMap)
+-- Validate the initial state and transition map
+local function validateTransitions(initialState: string, transitions: TransitionMap): ()
     -- FSM-008
     if transitions[initialState] == nil then
-        error("Invalid initial state: Unknown" .. initialState)
+        error("Invalid initial state: " .. initialState)
     end
 
     -- FSM-010
@@ -25,7 +25,10 @@ function StateMachine.new(initialState: string, transitions: TransitionMap)
             end
         end
     end
+end
 
+-- Create a defensive copy of the transition map
+local function cloneTransitions(transitions: TransitionMap): TransitionMap
     -- FSM-011
     local copiedTransitions: TransitionMap = {}
 
@@ -33,6 +36,14 @@ function StateMachine.new(initialState: string, transitions: TransitionMap)
         copiedTransitions[state] = table.clone(allowedStates)
     end
 
+    return copiedTransitions
+end
+
+-- constructor for the StateMachine
+function StateMachine.new(initialState: string, transitions: TransitionMap)
+    validateTransitions(initialState, transitions)
+
+    local copiedTransitions = cloneTransitions(transitions)
     local currentState = initialState
 
     local function getState(): string
