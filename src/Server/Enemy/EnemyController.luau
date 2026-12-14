@@ -4,6 +4,8 @@ local Players = game:GetService("Players")
 
 local EnemyBrain = require(script.Parent.EnemyBrain)
 local EnemyConfig = require(script.Parent.EnemyConfig)
+local AttackCooldown = require(script.Parent.Parent.Combat.AttackCooldown)
+local DamageService = require(script.Parent.Parent.Combat.DamageService)
 
 local EnemyController = {}
 
@@ -41,6 +43,33 @@ local function findNearestTarget(origin: Vector3): (BasePart?, number?)
     return nearestRoot, nearestDistance
 end
 
+--Find an attackable humanoid within range of the enemy
+local function findAttackableHumanoid(enemyRoot: BasePart, targetRoot: BasePart): Humanoid?
+    local targetCharacter = targetRoot.Parent
+
+    if not targetCharacter or not targetCharacter:IsA("Model") then
+        return nil
+    end
+
+    if not targetCharacter:IsDescendantOf(workspace) then
+        return nil
+    end
+
+    local targetHumanoid = targetCharacter:FindFirstChildOfClass("Humanoid")
+
+    if not targetHumanoid or targetHumanoid.Health <= 0 then
+        return nil
+    end
+
+    local targetDistance = (targetRoot.Position - enemyRoot.Position).Magnitude
+
+    if targetDistance > EnemyConfig.AttackRange then
+        return nil
+    end
+
+    return targetHumanoid
+end
+
 --Control a single enemy
 function EnemyController.run(enemy: Model): ()
     local humanoid = enemy:FindFirstChildOfClass("Humanoid")
@@ -51,6 +80,7 @@ function EnemyController.run(enemy: Model): ()
     end
 
     local brain = EnemyBrain.new()
+    local attackCooldown = AttackCooldown.new(EnemyConfig.AttackCooldown)
 
     humanoid.MaxHealth = EnemyConfig.MaxHealth
     humanoid.Health = EnemyConfig.MaxHealth
@@ -75,6 +105,31 @@ function EnemyController.run(enemy: Model): ()
             break
         elseif state == "Chase" and targetRoot then
             humanoid:MoveTo(targetRoot.Position)
+        elseif state == "Attack" and targetRoot then
+            humanoid:MoveTo(root.Position)
+
+            local targetHumanoid = findAttackableHumanoid(root, targetRoot)
+
+            if targetHumanoid and attackCooldown.tryAttack(time()) then
+                local targetCharacter = targetRoot.Parent
+
+                local targetName = if targetCharacter then targetCharacter.Name else targetRoot.Name
+
+                local appliedDamage =
+                    DamageService.applyDamage(targetHumanoid, EnemyConfig.AttackDamage)
+
+                if appliedDamage > 0 then
+                    print(
+                        string.format(
+                            "[Combat] %s -> %s | Damage: %.1f | HP: %.1f",
+                            enemy.Name,
+                            targetName,
+                            appliedDamage,
+                            targetHumanoid.Health
+                        )
+                    )
+                end
+            end
         else
             humanoid:MoveTo(root.Position)
         end
