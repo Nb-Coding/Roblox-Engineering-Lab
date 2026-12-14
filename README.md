@@ -136,3 +136,54 @@ Tested: 2026-12-13
 | Rojo Live Sync          | PASS   |
 
 Development server port: 34873
+
+## Implemented Systems
+
+### State Machine
+
+A reusable finite state machine implemented in strict Luau.
+
+- Closure-based encapsulation
+- Transition validation
+- Defensive copying
+- Terminal state support
+- Independent instances
+- 14 passing unit tests
+
+### Unit Testing Infrastructure
+
+A lightweight testing framework for Roblox Studio.
+
+- Independent test execution
+- Error isolation using pcall
+- Generic equality assertions
+- String containment assertions
+- Expected and actual value diagnostics
+- Automatic test result aggregation
+
+## Quality Verification
+
+| Metric               | Result   |
+| -------------------- | -------- |
+| Total unit tests     | 14       |
+| Passed               | 14       |
+| Failed               | 0        |
+| Module load failures | 0        |
+| Failure isolation    | Verified |
+
+## Documentation
+
+- [State Machine Specification](docs/specs/state-machine.md)
+- [Design Decisions](docs/design-decisions.md)
+
+## Development Roadmap
+
+- [x] Development environment
+- [x] State machine
+- [x] Unit testing infrastructure
+- [ ] Enemy AI
+- [ ] Pathfinding
+- [ ] Combat system
+- [ ] Multiplayer networking
+- [ ] Performance profiling
+- [ ] Continuous integration
