@@ -6,11 +6,12 @@ local EnemyBrain = require(script.Parent.EnemyBrain)
 local EnemyConfig = require(script.Parent.EnemyConfig)
 local AttackCooldown = require(script.Parent.Parent.Combat.AttackCooldown)
 local DamageService = require(script.Parent.Parent.Combat.DamageService)
+local LineOfSight = require(script.Parent.Parent.Spatial.LineOfSight)
 
 local EnemyController = {}
 
 --Find the nearest player
-local function findNearestTarget(origin: Vector3): (BasePart?, number?)
+local function findNearestTarget(enemy: Model, origin: Vector3): (BasePart?, number?)
     local nearestRoot: BasePart? = nil
     local nearestDistance = EnemyConfig.DetectionRange
 
@@ -30,7 +31,10 @@ local function findNearestTarget(origin: Vector3): (BasePart?, number?)
 
         local distance = (root.Position - origin).Magnitude
 
-        if distance <= nearestDistance then
+        if
+            distance <= nearestDistance
+            and LineOfSight.hasClearLineOfSight(origin, root.Position, { enemy, character })
+        then
             nearestDistance = distance
             nearestRoot = root
         end
@@ -44,7 +48,11 @@ local function findNearestTarget(origin: Vector3): (BasePart?, number?)
 end
 
 --Find an attackable humanoid within range of the enemy
-local function findAttackableHumanoid(enemyRoot: BasePart, targetRoot: BasePart): Humanoid?
+local function findAttackableHumanoid(
+    enemy: Model,
+    enemyRoot: BasePart,
+    targetRoot: BasePart
+): Humanoid?
     local targetCharacter = targetRoot.Parent
 
     if not targetCharacter or not targetCharacter:IsA("Model") then
@@ -64,6 +72,16 @@ local function findAttackableHumanoid(enemyRoot: BasePart, targetRoot: BasePart)
     local targetDistance = (targetRoot.Position - enemyRoot.Position).Magnitude
 
     if targetDistance > EnemyConfig.AttackRange then
+        return nil
+    end
+
+    if
+        not LineOfSight.hasClearLineOfSight(
+            enemyRoot.Position,
+            targetRoot.Position,
+            { enemy, targetCharacter }
+        )
+    then
         return nil
     end
 
@@ -89,7 +107,7 @@ function EnemyController.run(enemy: Model): ()
     local previousState: string? = nil
 
     while enemy:IsDescendantOf(workspace) and humanoid.Parent == enemy and root.Parent == enemy do
-        local targetRoot, targetDistance = findNearestTarget(root.Position)
+        local targetRoot, targetDistance = findNearestTarget(enemy, root.Position)
         local state = brain.update(humanoid.Health, targetDistance)
 
         -- Log state changes
@@ -108,7 +126,7 @@ function EnemyController.run(enemy: Model): ()
         elseif state == "Attack" and targetRoot then
             humanoid:MoveTo(root.Position)
 
-            local targetHumanoid = findAttackableHumanoid(root, targetRoot)
+            local targetHumanoid = findAttackableHumanoid(enemy, root, targetRoot)
 
             if targetHumanoid and attackCooldown.tryAttack(time()) then
                 local targetCharacter = targetRoot.Parent
