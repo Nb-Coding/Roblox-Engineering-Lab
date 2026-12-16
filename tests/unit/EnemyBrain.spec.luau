@@ -107,4 +107,92 @@ return {
             Assert.equal(brain.getState(), "Dead", "Internal state must remain Dead")
         end,
     },
+    {
+        name = "Search: Lost target while chasing",
+        run = function()
+            local brain = EnemyBrain.new()
+
+            brain.update(100, 20)
+
+            Assert.equal(
+                brain.update(100, nil, true),
+                "Search",
+                "Enemy must search after losing its target"
+            )
+        end,
+    },
+    {
+        name = "Search: Lost target while attacking",
+        run = function()
+            local brain = EnemyBrain.new()
+
+            brain.update(100, 3)
+
+            Assert.equal(
+                brain.update(100, nil, true),
+                "Search",
+                "Enemy must search after losing an attack target"
+            )
+        end,
+    },
+    {
+        name = "Search: Memory expired",
+        run = function()
+            local brain = EnemyBrain.new()
+
+            brain.update(100, 20)
+
+            Assert.equal(brain.update(100, nil, true), "Search", "Enemy must enter Search")
+
+            Assert.equal(
+                brain.update(100, nil, false),
+                "Idle",
+                "Enemy must stop searching when memory expires"
+            )
+        end,
+    },
+    {
+        name = "Search: Target rediscovered",
+        run = function()
+            local brain = EnemyBrain.new()
+
+            brain.update(100, 20)
+
+            Assert.equal(brain.update(100, nil, true), "Search", "Enemy must enter Search")
+
+            Assert.equal(brain.update(100, 20, true), "Chase", "Enemy must resume chasing")
+        end,
+    },
+    {
+        name = "Search: Target rediscovered in attack range",
+        run = function()
+            local brain = EnemyBrain.new()
+
+            brain.update(100, 20)
+
+            Assert.equal(brain.update(100, nil, true), "Search", "Enemy must enter Search")
+
+            Assert.equal(
+                brain.update(100, 3, true),
+                "Attack",
+                "Enemy must attack the rediscovered target"
+            )
+        end,
+    },
+    {
+        name = "Search: Death priority",
+        run = function()
+            local brain = EnemyBrain.new()
+
+            brain.update(100, 20)
+
+            Assert.equal(brain.update(100, nil, true), "Search", "Enemy must enter Search")
+
+            Assert.equal(
+                brain.update(0, nil, true),
+                "Dead",
+                "Death must take priority over searching"
+            )
+        end,
+    },
 }
