@@ -63,4 +63,101 @@ return {
             Assert.equal(movementCallCount, 0, "Movement must not be called")
         end,
     },
+    {
+        name = "PFL-004: Cancellation before movement",
+        run = function()
+            local movementCallCount = 0
+
+            local completed = PathFollower.followWaypoints(
+                createTestWaypoints(),
+                function(_waypoint)
+                    movementCallCount += 1
+                    return true
+                end,
+                function()
+                    return true
+                end
+            )
+
+            Assert.equal(completed, false, "Cancelled path must not be completed")
+            Assert.equal(movementCallCount, 0, "Movement must not be called")
+        end,
+    },
+    {
+        name = "PFL-005: Cancellation between waypoints",
+        run = function()
+            local movementCallCount = 0
+            local cancellationRequested = false
+
+            local completed = PathFollower.followWaypoints(
+                createTestWaypoints(),
+                function(_waypoint)
+                    movementCallCount += 1
+                    cancellationRequested = true
+                    return true
+                end,
+                function()
+                    return cancellationRequested
+                end
+            )
+
+            Assert.equal(completed, false, "Cancelled path must not be completed")
+            Assert.equal(movementCallCount, 1, "Movement must stop after the first waypoint")
+        end,
+    },
+    {
+        name = "PFL-006: Complete path without cancellation",
+        run = function()
+            local movementCallCount = 0
+
+            local completed = PathFollower.followWaypoints(
+                createTestWaypoints(),
+                function(_waypoint)
+                    movementCallCount += 1
+                    return true
+                end,
+                function()
+                    return false
+                end
+            )
+
+            Assert.equal(completed, true, "Path must be completed")
+            Assert.equal(movementCallCount, 3, "All waypoints must be visited")
+        end,
+    },
+    {
+        name = "PFL-007: Cancellation during final movement",
+        run = function()
+            local waypoints = createTestWaypoints()
+            local movementCallCount = 0
+            local cancellationRequested = false
+
+            local completed = PathFollower.followWaypoints(waypoints, function(waypoint)
+                movementCallCount += 1
+                cancellationRequested = waypoint == waypoints[#waypoints]
+                return true
+            end, function()
+                return cancellationRequested
+            end)
+
+            Assert.equal(completed, false, "Cancellation during final movement must be reported")
+            Assert.equal(movementCallCount, 3, "All waypoints must have been attempted")
+        end,
+    },
+    {
+        name = "PFL-008: Cancellation with empty path",
+        run = function()
+            local movementCallCount = 0
+
+            local completed = PathFollower.followWaypoints({}, function(_waypoint)
+                movementCallCount += 1
+                return true
+            end, function()
+                return true
+            end)
+
+            Assert.equal(completed, false, "Cancelled empty path must not be completed")
+            Assert.equal(movementCallCount, 0, "Movement must not be called")
+        end,
+    },
 }
