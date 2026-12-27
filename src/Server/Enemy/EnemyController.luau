@@ -55,15 +55,18 @@ local function isAlive(character: Model): boolean
     return character:IsDescendantOf(workspace) and humanoid ~= nil and humanoid.Health > 0
 end
 
---Find the nearest visible target
-local function findNearestTarget(
+-- Choose a visible target: the current one, unless another is clearly nearer
+local function selectTarget(
     enemy: Model,
     origin: Vector3,
-    characters: { Model }
+    characters: { Model },
+    currentTarget: Model?
 ): (Model?, BasePart?, number?)
     local nearestCharacter: Model? = nil
     local nearestRoot: BasePart? = nil
     local nearestDistance = EnemyConfig.DetectionRange
+    local currentRoot: BasePart? = nil
+    local currentDistance = 0
 
     for _, character in ipairs(characters) do
         local root = character:FindFirstChild("HumanoidRootPart")
@@ -75,13 +78,26 @@ local function findNearestTarget(
         local distance = (root.Position - origin).Magnitude
 
         if
-            distance <= nearestDistance
-            and LineOfSight.hasClearLineOfSight(origin, root.Position, { enemy, character })
+            distance > EnemyConfig.DetectionRange
+            or not LineOfSight.hasClearLineOfSight(origin, root.Position, { enemy, character })
         then
+            continue
+        end
+
+        if character == currentTarget then
+            currentRoot = root
+            currentDistance = distance
+        end
+
+        if distance <= nearestDistance then
             nearestCharacter = character
             nearestRoot = root
             nearestDistance = distance
         end
+    end
+
+    if currentRoot and currentDistance - nearestDistance < EnemyConfig.TargetSwitchDistance then
+        return currentTarget, currentRoot, currentDistance
     end
 
     if not nearestRoot then
@@ -161,6 +177,7 @@ function EnemyController.new(enemy: Model, dependencies: Dependencies?)
 
     local previousState: string? = nil
     local chasedTarget: Model? = nil
+    local currentTarget: Model? = nil
     local rememberedTarget: Model? = nil
     local refreshedAt = -math.huge
     local isNavigationDestroyed = false
@@ -262,8 +279,15 @@ function EnemyController.new(enemy: Model, dependencies: Dependencies?)
 
         if humanoid.Health > 0 then
             targetCharacter, targetRoot, targetDistance =
-                findNearestTarget(enemy, root.Position, services.getTargets())
+                selectTarget(enemy, root.Position, services.getTargets(), currentTarget)
         end
+
+        if targetCharacter ~= currentTarget then
+            brain.resetAttackGrace()
+        end
+
+        -- A target that is no longer visible or valid loses its priority
+        currentTarget = targetCharacter
 
         if targetRoot then
             memory.remember(targetRoot.Position, now)
@@ -281,7 +305,7 @@ function EnemyController.new(enemy: Model, dependencies: Dependencies?)
             lastKnownPosition = nil
         end
 
-        local state = brain.update(humanoid.Health, targetDistance, lastKnownPosition ~= nil)
+        local state = brain.update(humanoid.Health, targetDistance, lastKnownPosition ~= nil, now)
 
         if state ~= previousState then
             -- The objective of the previous state is no longer valid
