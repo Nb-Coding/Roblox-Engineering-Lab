@@ -16,6 +16,27 @@ local transitions: StateMachine.TransitionMap = {
 function EnemyBrain.new()
     local machine = StateMachine.new("Idle", transitions)
 
+    -- Whether the current target has been in attack range during this Attack
+    local isEngaged = false
+    local outOfRangeSince: number? = nil
+
+    -- Call when the target changes, so that it does not inherit the grace period
+    local function resetAttackGrace(): ()
+        isEngaged = false
+        outOfRangeSince = nil
+    end
+
+    local function isAttackHeld(targetDistance: number, now: number?): boolean
+        if not isEngaged or not now or targetDistance > EnemyConfig.AttackExitRange then
+            return false
+        end
+
+        local since = outOfRangeSince or now
+        outOfRangeSince = since
+
+        return now - since < EnemyConfig.AttackExitGraceSeconds
+    end
+
     local function getState(): string
         return machine.getState()
     end
@@ -23,7 +44,8 @@ function EnemyBrain.new()
     local function update(
         health: number,
         targetDistance: number?,
-        hasLastKnownPosition: boolean?
+        hasLastKnownPosition: boolean?,
+        now: number?
     ): string
         if machine.getState() == "Dead" then
             return "Dead"
@@ -40,8 +62,14 @@ function EnemyBrain.new()
             end
         elseif targetDistance <= EnemyConfig.AttackRange then
             machine.transition("Attack")
-        else
+            isEngaged = true
+            outOfRangeSince = nil
+        elseif not isAttackHeld(targetDistance, now) then
             machine.transition("Chase")
+        end
+
+        if machine.getState() ~= "Attack" then
+            resetAttackGrace()
         end
 
         return machine.getState()
@@ -50,6 +78,7 @@ function EnemyBrain.new()
     return {
         getState = getState,
         update = update,
+        resetAttackGrace = resetAttackGrace,
     }
 end
 

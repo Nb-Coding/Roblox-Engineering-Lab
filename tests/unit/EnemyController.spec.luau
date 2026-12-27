@@ -598,4 +598,216 @@ return {
             end)
         end,
     },
+    {
+        name = "ENC-012: Keep the current target at a similar distance",
+        run = function()
+            withContext(function(context)
+                local enemy = context.newEnemy(at(0, 0))
+                context.newTarget(at(20, 0))
+                local other = context.newTarget(at(0, 21))
+                enemy.controller.step()
+
+                for index = 1, 6 do
+                    context.now = index * 0.6
+                    moveTarget(other, at(0, if index % 2 == 0 then 21 else 18))
+                    enemy.controller.step()
+                end
+
+                Assert.equal(enemy.stopCount, 0, "Target must not change")
+                Assert.equal(#enemy.destinations, 1, "Path must not change")
+            end)
+
+            withContext(function(context)
+                local enemy = context.newEnemy(at(0, 0))
+                local first = context.newTarget(at(4, 0))
+                local other = context.newTarget(at(0, 5))
+                enemy.controller.step()
+
+                moveTarget(other, at(0, 3))
+                context.now = 1.5
+                enemy.controller.step()
+
+                Assert.equal(humanoidOf(first).Health, 80, "Must keep attacking the first")
+                Assert.equal(humanoidOf(other).Health, 100, "Must not attack the other")
+            end)
+        end,
+    },
+    {
+        name = "ENC-013: Switch to a clearly nearer target",
+        run = function()
+            withContext(function(context)
+                local enemy = context.newEnemy(at(0, 0))
+                context.newTarget(at(20, 0))
+                local other = context.newTarget(at(0, 30))
+                enemy.controller.step()
+
+                context.now = 1
+                moveTarget(other, at(0, 17.1))
+                enemy.controller.step()
+                Assert.equal(enemy.stopCount, 0, "2.9 studs nearer is not enough")
+
+                moveTarget(other, at(0, 17))
+                enemy.controller.step()
+                Assert.equal(enemy.stopCount, 1, "3 studs nearer must switch")
+                Assert.equal(lastDestination(enemy), base + at(0, 17), "New target")
+            end)
+        end,
+    },
+    {
+        name = "ENC-014: Switch away from an invalid target",
+        run = function()
+            local invalidations: { [string]: (Context, Model) -> () } = {
+                dead = function(_context, target)
+                    humanoidOf(target).Health = 0
+                end,
+                removed = function(_context, target)
+                    target.Parent = nil
+                end,
+                hidden = function(context, _target)
+                    context.newWall(at(10, 0))
+                end,
+                outOfRange = function(_context, target)
+                    moveTarget(target, at(70, 0))
+                end,
+            }
+
+            for kind, invalidate in pairs(invalidations) do
+                withContext(function(context)
+                    local enemy = context.newEnemy(at(0, 0))
+                    local first = context.newTarget(at(20, 0))
+                    context.newTarget(at(0, 30))
+                    enemy.controller.step()
+
+                    invalidate(context, first)
+                    Assert.equal(enemy.controller.step(), "Chase", `{kind}: must chase`)
+                    Assert.equal(lastDestination(enemy), base + at(0, 30), `{kind}: other target`)
+                end)
+            end
+        end,
+    },
+    {
+        name = "ENC-015: Attack targets between 5.5 and 6 studs",
+        run = function()
+            withContext(function(context)
+                local enemy = context.newEnemy(at(0, 0))
+                local target = context.newTarget(at(5.8, 0))
+
+                Assert.equal(enemy.controller.step(), "Attack", "5.8 studs must be attacked")
+                Assert.equal(humanoidOf(target).Health, 90, "Damage must be applied")
+            end)
+        end,
+    },
+    {
+        name = "ENC-016: Hold Attack briefly without damage out of range",
+        run = function()
+            withContext(function(context)
+                local enemy = context.newEnemy(at(0, 0))
+                local target = context.newTarget(at(5, 0))
+                enemy.controller.step()
+
+                local health = humanoidOf(target)
+
+                -- The cooldown is ready, so only the distance prevents damage
+                context.now = 2
+                moveTarget(target, at(6.5, 0))
+                Assert.equal(enemy.controller.step(), "Attack", "Must hold")
+                context.now = 2.5
+                Assert.equal(enemy.controller.step(), "Attack", "Must still hold")
+                Assert.equal(health.Health, 90, "No damage beyond 6 studs")
+                Assert.equal(#enemy.destinations, 0, "Must not move while holding")
+
+                context.now = 2.7
+                Assert.equal(enemy.controller.step(), "Chase", "Grace has elapsed")
+                Assert.equal(health.Health, 90, "No damage beyond 6 studs")
+                Assert.equal(lastDestination(enemy), base + at(6.5, 0), "Must chase")
+            end)
+        end,
+    },
+    {
+        name = "ENC-017: Returning into range resets the grace timer",
+        run = function()
+            withContext(function(context)
+                local enemy = context.newEnemy(at(0, 0))
+                local target = context.newTarget(at(5, 0))
+                enemy.controller.step()
+
+                for _, sample in ipairs({
+                    { 0, 6.5 },
+                    { 0.5, 5.9 },
+                    { 1, 6.5 },
+                    { 1.5, 6.5 },
+                }) do
+                    context.now = sample[1]
+                    moveTarget(target, at(sample[2], 0))
+                    Assert.equal(enemy.controller.step(), "Attack", `Attack at {sample[1]}`)
+                end
+
+                context.now = 1.7
+                Assert.equal(enemy.controller.step(), "Chase", "Grace has elapsed")
+            end)
+        end,
+    },
+    {
+        name = "ENC-018: Chase at once beyond 7 studs",
+        run = function()
+            withContext(function(context)
+                local enemy = context.newEnemy(at(0, 0))
+                local target = context.newTarget(at(5, 0))
+                enemy.controller.step()
+
+                moveTarget(target, at(7.1, 0))
+                Assert.equal(enemy.controller.step(), "Chase", "Beyond 7 studs")
+            end)
+        end,
+    },
+    {
+        name = "ENC-019: Death and lost sight during the grace period",
+        run = function()
+            withContext(function(context)
+                local dying = context.newEnemy(at(0, 0))
+                local blind = context.newEnemy(at(0, 200))
+                local first = context.newTarget(at(5, 0))
+                local second = context.newTarget(at(5, 200))
+                dying.controller.step()
+                blind.controller.step()
+
+                moveTarget(first, at(6.5, 0))
+                moveTarget(second, at(6.5, 200))
+                Assert.equal(dying.controller.step(), "Attack", "Must hold")
+                Assert.equal(blind.controller.step(), "Attack", "Must hold")
+
+                dying.humanoid.Health = 0
+                context.newWall(at(3, 200))
+                Assert.equal(dying.controller.step(), "Dead", "Death takes priority")
+                Assert.equal(blind.controller.step(), "Search", "Lost sight takes priority")
+            end)
+        end,
+    },
+    {
+        name = "ENC-020: A new target does not inherit the grace period",
+        run = function()
+            withContext(function(context)
+                local enemy = context.newEnemy(at(0, 0))
+                local first = context.newTarget(at(5, 0))
+                local second = context.newTarget(at(0, 8))
+                enemy.controller.step()
+
+                moveTarget(first, at(6.4, 0))
+                moveTarget(second, at(0, 6.6))
+                Assert.equal(enemy.controller.step(), "Attack", "Must hold the first")
+
+                humanoidOf(first).Health = 0
+                Assert.equal(enemy.controller.step(), "Chase", "The second was never in range")
+
+                -- In range once, the second gets a grace period of its own
+                context.now = 0.8
+                moveTarget(second, at(0, 5))
+                Assert.equal(enemy.controller.step(), "Attack", "Must attack the second")
+                moveTarget(second, at(0, 6.5))
+                Assert.equal(enemy.controller.step(), "Attack", "Must hold the second")
+                context.now = 1.5
+                Assert.equal(enemy.controller.step(), "Chase", "Its grace has elapsed")
+            end)
+        end,
+    },
 }
