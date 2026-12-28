@@ -1,162 +1,134 @@
 # Architecture Decision Records
 
-本ドキュメントでは、開発における技術選定および
-設計上の意思決定を記録します。
+> **Summary (English):** The main decisions are strict Luau, server-side combat, an FSM for
+> enemy behavior, cooperative cancellation, "latest wins" movement coordination, path
+> computation kept apart from movement, injected dependencies, a target switch threshold
+> and an attack exit grace period. Each record lists its trade-offs. Written in Japanese.
+
+技術選定と設計上の判断を記録する。
 
 ## ADR-001: Luau Strict Mode
 
-### Status
+**Status:** Accepted
 
-Proposed
+**Context:** 型の不整合が実行時まで分からないと、モジュールが増えるほど変更が危険になる。
 
-### Context
+**Decision:** すべてのLuauファイルで`--!strict`を使う。
 
-動的型付けによる実装では、型の不整合が
-実行時まで検出されない可能性がある。
+**Consequences:** インターフェースが明確になる。動的な読み込み（`TestRunner`）は型を解決できず、
+型チェックに既知のエラーが1件残る。
 
-システムの拡張に伴い、意図しない値の受け渡しや
-リファクタリング時の不具合が発生する可能性がある。
+## ADR-002: サーバー側で判定する
 
-### Decision
+**Status:** Accepted
 
-新規モジュールでは --!strict を原則使用し、
-必要に応じて型定義をShared領域に配置する。
+**Context:** クライアントの処理は改変できる。
 
-### Alternatives
+**Decision:** 敵の意思決定、移動、ダメージをサーバーで実行する。敵のネットワーク所有者もサーバーにする。
 
-- Default type checking
-- Strict type checking
+**Consequences:** クライアントがHPを書き換えてもサーバーには反映されない（マルチプレイヤー検証で確認）。
+移動中のクライアント表示は約0.2〜0.26秒遅れる。Robloxの`AuthorityMode`機能は使っていない。
 
-### Consequences
+## ADR-003: 敵AIにFSMを使う
 
-Benefits:
+**Status:** Accepted
 
-- 型の不整合を早期に発見できる
-- インターフェースが明確になる
-- リファクタリングを支援できる
+**Alternatives:** 条件分岐、Behavior Tree、Utility AI。
 
-Trade-offs:
+**Decision:** 5状態のFSM。状態の決定（`EnemyBrain`）と実行（`EnemyController`）を分ける。
 
-- 型定義の記述量が増える
-- Roblox APIの型に対する理解が必要になる
+**Consequences:** 状態ごとにテストできる。行動が増えると遷移が複雑になる。
 
----
+## ADR-004: RojoとGitで管理する
 
-## ADR-002: Server Authoritative Architecture
+**Status:** Accepted
 
-### Status
+**Consequences:** 差分をレビューできる。StudioのプラグインとRojo本体の版がそろわないと同期されない。
 
-Proposed
+## ADR-005: 協調的キャンセル
 
-### Context
+**Status:** Accepted
 
-クライアント側の処理は改変される可能性があり、
-クライアントから送られる情報は信頼できない。
+**Context:** `task.cancel`は処理の途中で止めるため、イベント接続などの後始末が保証できない。
 
-### Decision
+**Decision:** 一方向の`CancellationToken`を作り、処理側には確認用の関数だけを渡す。
+`PathFollower`と`HumanoidMovement`はTokenに依存しない。
 
-ゲーム結果に影響する処理は
-サーバー側で検証および確定する。
+**Consequences:** 後始末を書いた処理は必ず実行される。確認しない処理は止められない。
 
-### Alternatives
+## ADR-006: 移動の調停はLatest Wins
 
-- Client-authoritative architecture
-- Server-authoritative architecture
+**Status:** Accepted
 
-### Consequences
+**Alternatives:** 要求を順に全部実行する、実行中は新しい要求を断る。
 
-Benefits:
+**Decision:** 実行中1件と保留1件。新しい要求は実行中をキャンセルし、保留を置き換える。
 
-- 不正操作への耐性を高められる
-- ゲーム状態の整合性を維持しやすい
+**Consequences:** 同じHumanoidの移動が重ならない。古い要求は実行されないことがあるため、
+資源は処理の中で確保する必要がある。
 
-Trade-offs:
+## ADR-007: 経路計算と移動を分ける
 
-- 通信遅延への対策が必要になる
-- サーバー負荷を考慮する必要がある
+**Status:** Accepted
 
----
+**Context:** 目的地が変わるたびに計算を打ち切ると、計算が遅い場合に移動が一度も始まらない。
 
-## ADR-003: Finite State Machine for Enemy AI
+**Decision:** 計算中は現在の移動を続ける。新しい目的地は最新の1件を次に計算する。
+打ち切るのは`stop`と`destroy`だけ。4 studs以上かつ0.5秒以上で受理し、失敗は1秒後に再試行する。
 
-### Status
+**Consequences:** 移動は途切れにくい。経路は少し古い目的地に向かう。計算が遅いと進み方が落ちる
+（1秒の遅延を加えた単発の確認で観察）。
 
-Proposed
+## ADR-008: 依存性注入
 
-### Context
+**Status:** Accepted
 
-敵AIに複数の行動を追加すると、
-条件分岐が複雑になる可能性がある。
+**Context:** プレイヤー、時刻、経路計算に直接依存すると、競合や境界値を再現できない。
 
-### Decision
+**Decision:** `EnemyController`は対象・時刻・移動、`NavigationSession`は経路計算・位置・移動・時刻を
+関数として受け取る。省略すると本番の実装を使う。
 
-敵AIの初期実装にはFSM
-（Finite State Machine）を採用する。
+**Consequences:** 実時間を待たずに境界値を検証できる。引数と型の定義が増える。
 
-### Alternatives
+## ADR-009: 最後の目撃位置だけを索敵する
 
-- Conditional Branching
-- Finite State Machine
-- Behavior Tree
-- Utility AI
+**Status:** Accepted
 
-### Consequences
+**Decision:** 見えない対象の現在位置は使わない。記憶は5秒で失効し、到達したら消す。
+対象が死亡・消失した場合は索敵しない。
 
-Benefits:
+**Consequences:** 隠れれば逃げられる。長い回り込みは5秒で打ち切られる。
 
-- 状態と遷移条件を明確にできる
-- 状態ごとのテストを行いやすい
-- デバッグ時に現在の状態を確認しやすい
+## ADR-010: 対象の切り替えにしきい値を設ける
 
-Trade-offs:
+**Status:** Accepted
 
-- 状態の増加に伴い遷移管理が複雑になる
-- 複雑な意思決定には別の手法が適する場合がある
+**Context:** 距離がほぼ同じ2人がいると、最寄りが入れ替わるたびに対象と経路が変わる。
 
----
+**Decision:** 現在の対象が有効な間は、別の対象が3 studs以上近い場合だけ切り替える。
 
-## ADR-004: Rojo and Git-based Workflow
+**Verification:** 同じ条件（10秒間、0.5秒ごとに最寄りが交代）で、対象の切り替えは19回から0回。
 
-### Status
+## ADR-011: 攻撃状態の猶予時間
 
-Proposed
+**Status:** Accepted（距離のヒステリシス案は不採用）
 
-### Context
+**Context:** 対象が6 studs付近を往復すると`Attack`と`Chase`が繰り返される。
 
-コードの変更履歴、レビュー、
-外部エディタでの開発環境を管理したい。
+**Alternatives:** 開始5.5 studs・維持6 studsの距離のヒステリシス。5.5〜6 studsで近づけない対象が
+攻撃されなくなるため不採用。
 
-### Decision
+**Decision:** 開始は6 studsのまま。範囲外が連続0.6秒で`Chase`。7 studsを超えたら即時。
+対象が変わったら猶予を引き継がない。ダメージは6 studs以内だけ。
 
-RojoとGitを利用してLuauのソースコードを管理する。
+**Verification:** 実NPCでの往復の条件で、状態遷移は21回から1回。範囲外が0.6秒以上続く往復では
+振動が残る。猶予中は追わないため、往復条件のダメージは80から70に減った。
 
-### Consequences
+## ADR-012: 計測と検証をゲーム本体から分ける
 
-Benefits:
+**Status:** Accepted
 
-- 変更履歴を追跡できる
-- コードレビューを行いやすい
-- ソースコードとドキュメントを一元管理できる
+**Decision:** ベンチマークとマルチプレイヤー検証は`tests/`の下に置き、明示的に呼んだ場合だけ実行する。
+結果は、除外した実行を含めて保存する。
 
-Trade-offs:
-
-- 初期環境構築が必要になる
-- Studio内の変更との同期管理が必要になる
-
----
-
-## ADR Template
-
-### Status
-
-Proposed / Accepted / Rejected / Superseded
-
-### Context
-
-### Decision
-
-### Alternatives
-
-### Consequences
-
-### Verification
+**Consequences:** 本体コードを変えずに検証できる。自動実行（CI）はまだない。
