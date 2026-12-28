@@ -33,36 +33,45 @@ function SecureRemoteHandler.new(config: Config)
         return newLimiter
     end
 
-    local function handleRequest(userId: number, payload: unknown): (boolean, string?)
-        local limiter = getOrCreateLimiter(userId)
+local function handleRequest(
+    userId: number,
+    ...: unknown
+): (boolean, string?)
+    local limiter = getOrCreateLimiter(userId)
 
-        if not limiter.tryAcquire(config.getTime()) then
-            return false, "RateLimited"
-        end
-
-        local validationSucceeded, payloadIsValid = pcall(function()
-            return config.validatePayload(payload)
-        end)
-
-        if not validationSucceeded then
-            return false, "ValidationError"
-        end
-
-        if not payloadIsValid then
-            return false, "InvalidPayload"
-        end
-
-        local executionSucceeded = pcall(function()
-            config.executeRequest(userId, payload)
-            return nil
-        end)
-
-        if not executionSucceeded then
-            return false, "ExecutionError"
-        end
-
-        return true, nil
+    if not limiter.tryAcquire(config.getTime()) then
+        return false, "RateLimited"
     end
+
+    if select("#", ...) ~= 1 then
+        return false, "InvalidPayload"
+    end
+
+    local payload = ...
+
+    local validationSucceeded, payloadIsValid = pcall(function()
+        return config.validatePayload(payload)
+    end)
+
+    if not validationSucceeded then
+        return false, "ValidationError"
+    end
+
+    if payloadIsValid ~= true then
+        return false, "InvalidPayload"
+    end
+
+    local executionSucceeded = pcall(function()
+        config.executeRequest(userId, payload)
+        return nil
+    end)
+
+    if not executionSucceeded then
+        return false, "ExecutionError"
+    end
+
+    return true, nil
+end
 
     local function removePlayer(userId: number): ()
         limiters[userId] = nil
