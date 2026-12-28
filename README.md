@@ -1,343 +1,263 @@
+**English** | [日本語](README.ja.md)
+
 # Roblox Engineering Lab
 
-A technical portfolio focused on designing, implementing, and testing reusable,
-maintainable, and scalable game systems with Roblox and Luau.
+An engineering portfolio for Roblox / Luau: a server-side enemy AI built from small, typed,
+testable modules, with its behavior, performance and limits measured and written down.
 
-Roblox / Luauを使用したゲームシステムの設計・実装・技術検証を行う
-エンジニアリングポートフォリオです。
-
-![Luau](https://img.shields.io/badge/Language-Luau-00A2FF)
+![Luau](https://img.shields.io/badge/Language-Luau%20--!strict-00A2FF)
 ![Rojo](https://img.shields.io/badge/Workflow-Rojo-7957D5)
-![Version](https://img.shields.io/badge/Version-v0.1.0-blue)
-![Test results](https://img.shields.io/badge/Verified_tests-40%2F40-brightgreen)
+![Version](https://img.shields.io/badge/Version-v0.2.0-blue)
+![Tests](https://img.shields.io/badge/Tests-137%2F137%20%28Studio%29-brightgreen)
 
-## Overview
+This is a technical demonstration of game systems, not a finished game.
 
-ゲーム開発における汎用的なシステムを、独立したモジュールとして設計・実装し、
-テストを通じて仕様と動作を検証するプロジェクトです。
+## At a Glance
 
-動作するコードを作るだけでなく、第三者が理解しやすい命名、責務の分離、
-型安全性、保守性、拡張性、セキュリティを重視しています。
-パフォーマンスについても今後、計測と検証を進めます。
+| Area | What is in the repository |
+|---|---|
+| Enemy AI | FSM (`Idle` / `Chase` / `Attack` / `Search` / `Dead`), line of sight, target memory, pathfinding |
+| Concurrency | Cooperative cancellation, "latest wins" movement coordination, stale-result protection |
+| Combat | Server-side hit re-validation, cooldown, ForceField handling |
+| Testability | Dependency injection for time, targets, path computation and movement |
+| Quality | 137 automated tests, StyLua, Selene, Luau strict type checking |
+| Performance | Load measurement with up to 50 NPCs, raw data included |
+| Multiplayer | Scripted verification with 1 server and 2 clients in Studio |
 
-v0.1.0では、有限状態機械（FSM）、敵AI、攻撃クールダウン、
-サーバー側のダメージ処理および自動テスト基盤を実装しています。
+Test results and measurements are recorded by hand from Roblox Studio. There is no CI yet.
 
-## Current Release — v0.1.0
+## Engineering Highlights
 
-- **State Machine** — 許可された状態遷移、初期状態・遷移定義の検証、終端状態の管理
-- **Enemy AI** — 最寄りの生存プレイヤーの検知、距離に応じた行動判断、追跡・攻撃・死亡状態
-- **Attack Cooldown** — 敵ごとに独立した攻撃間隔の管理、入力値検証、待機によるAI更新の停止を回避
-- **Damage Service** — ダメージ量の検証、残りHPを上限とするダメージ処理、死亡済みの対象・ForceFieldへの対応
-- **Test Infrastructure** — Roblox Studio内で動作するテストランナー、アサーションヘルパー、正常系・境界値・異常系テスト
+Each item is a problem that appears in real enemy AI, and how this project handles it.
 
-2026-12-14のStudioテストで **40 / 40 PASS** を確認しています。
-バッジは確認済みのテスト結果を示すもので、CIによる自動更新ではありません。
+| Problem | Approach | Code |
+|---|---|---|
+| A new destination arrives while the old movement is still running | Cancel cooperatively, wait for cleanup, then start only the latest request. No `task.cancel` | [`MovementCoordinator`](src/Server/Navigation/MovementCoordinator.luau) |
+| A slow path computation finishes after it became irrelevant | Request ids and tokens keep stale results from changing state | [`NavigationSession`](src/Server/Navigation/NavigationSession.luau) |
+| `MoveToFinished:Wait()` can hang | Poll every frame with timeout, death, removal and cancellation exits; always disconnect | [`HumanoidMovement`](src/Server/Navigation/HumanoidMovement.luau) |
+| Two targets at similar distance make the enemy flip-flop | Keep the current target unless another is at least 3 studs nearer | [`EnemyController`](src/Server/Enemy/EnemyController.luau) |
+| A target moving around the attack range flickers between `Attack` and `Chase` | 0.6 s grace period out of range; immediate chase beyond 7 studs | [`EnemyBrain`](src/Server/Enemy/EnemyBrain.luau) |
+| The target disappears behind a wall | Search only the last seen position, for up to 5 s | [`TargetMemory`](src/Server/Spatial/TargetMemory.luau) |
 
-## Technical Stack
-
-| Tool / Technology    | Purpose                                |
-| -------------------- | -------------------------------------- |
-| Roblox Studio        | 実行環境・ゲーム内動作検証             |
-| Luau (`--!strict`)   | 型安全性を意識したスクリプト開発       |
-| Rojo                 | ファイルベースの開発・Studioとの同期   |
-| Rokit                | 開発ツールの管理                       |
-| Luau Language Server | 型チェック・エディター支援             |
-| StyLua               | コードフォーマット                     |
-| Selene               | 静的解析（Lint）                       |
-| Git / GitHub         | バージョン管理・ブランチ・Pull Request |
+For the target and attack-range changes, state transitions and target switches were counted
+before and after under the same conditions; see
+[design decisions](docs/design-decisions.md) (Japanese).
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    Demo[EnemyDemo] --> Controller[EnemyController]
-    Controller --> Brain[EnemyBrain]
+    Controller[EnemyController] --> Brain[EnemyBrain]
     Brain --> FSM[StateMachine]
+    Controller --> Sight[LineOfSight]
+    Controller --> Memory[TargetMemory]
     Controller --> Cooldown[AttackCooldown]
     Controller --> Damage[DamageService]
-    Controller --> Config[EnemyConfig]
-    Brain --> Config
-    Controller --> Humanoid[Roblox Humanoid / Movement]
-    Damage --> Humanoid
+    Controller --> Session[NavigationSession]
+    Session --> Coordinator[MovementCoordinator]
+    Session --> Token[CancellationToken]
+    Coordinator --> Token
+    Session --> Planner[PathPlanner]
+    Session --> Follower[PathFollower]
+    Follower --> Cursor[WaypointCursor]
+    Session --> Movement[HumanoidMovement]
+    Planner --> Engine[(Roblox engine APIs)]
+    Movement --> Engine
+    Damage --> Engine
+    Sight --> Engine
 ```
 
-| Module            | Responsibility                                               |
-| ----------------- | ------------------------------------------------------------ |
-| `StateMachine`    | 状態と許可された遷移を管理                                   |
-| `EnemyBrain`      | HPとターゲットまでの距離から行動状態を決定                   |
-| `EnemyController` | ターゲット検索、移動、攻撃直前の再検証、戦闘処理の呼び出し   |
-| `EnemyConfig`     | HP、移動速度、検知距離、攻撃距離、攻撃力、攻撃間隔などの設定 |
-| `AttackCooldown`  | 攻撃の可否と次回判定に必要な時刻を管理                       |
-| `DamageService`   | ダメージ量の検証と適用、実際に減少したHPを返す               |
-
-### Enemy State Machine
+### Enemy States
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
-    Idle --> Chase
-    Idle --> Attack
-    Chase --> Idle
-    Chase --> Attack
-    Attack --> Idle
-    Attack --> Chase
+    Idle --> Chase : target visible
+    Idle --> Attack : target within 6 studs
+    Chase --> Attack : target within 6 studs
+    Attack --> Chase : beyond 7 studs, or out of range for 0.6 s
+    Chase --> Search : sight lost
+    Attack --> Search : sight lost
+    Search --> Chase : target seen again
+    Search --> Attack : seen again within 6 studs
+    Search --> Idle : position reached or memory expired
+    Chase --> Idle : target gone
+    Attack --> Idle : target gone
     Idle --> Dead
     Chase --> Dead
     Attack --> Dead
+    Search --> Dead
     Dead --> [*]
 ```
 
-行動判断とRoblox APIによる実際の移動・攻撃を分離しています。
-`Dead` は遷移先を持たない終端状態です。
+Module responsibilities, data flow and lifecycle rules are described in
+[docs/architecture.md](docs/architecture.md) (Japanese).
 
-### Combat Flow
+## Testing
 
-```mermaid
-flowchart TD
-    A[Attack state] --> B{Target alive and in range?}
-    B -- No --> E[Skip attack]
-    B -- Yes --> C{Cooldown ready?}
-    C -- No --> E
-    C -- Yes --> D[DamageService.applyDamage]
-    D --> F{Protected by ForceField?}
-    F -- Yes --> G[No damage]
-    F -- No --> H[Apply capped damage]
+137 tests, all passing in a Roblox Studio server on 2026-12-28.
+
+| Suite | Tests | Suite | Tests |
+|---|---:|---|---:|
+| EnemyController | 20 | TargetMemory | 10 |
+| EnemyBrain | 18 | PathFollower | 8 |
+| StateMachine | 14 | HumanoidMovement | 8 |
+| AttackCooldown | 11 | WaypointCursor | 7 |
+| MovementCoordinator | 10 | DamageService | 5 |
+| NavigationSession | 10 | LineOfSight | 5 |
+| NavigationCancellation (integration) | 4 | CancellationToken | 4 |
+| PathPlanner | 3 | **Total** | **137** |
+
+```text
+[TestRunner] Total: 137 | Passed: 137 | Failed: 0 | Load failed: 0
 ```
 
-攻撃間隔の判定には時刻を引数として渡し、AIの更新ループを停止させない設計を採用しています。
-実行時はサーバー側の `time()`、テスト時は任意の時刻を使用するため、実時間の経過を待たずに境界値を検証できます。
-ForceFieldで攻撃が防がれた場合も、攻撃試行としてクールダウンを消費します。
+The suite mixes pure logic tests with tests that use real Humanoids and `PathfindingService`.
 
-### Project Structure
+## Performance
+
+50 R15 NPCs against 5 simulated targets, medians of three 30-second runs.
+
+| Metric | 0 NPCs | 50 NPCs |
+|---|---:|---:|
+| Server frame interval, P95 | 18.04 ms | 18.10 ms |
+| AI `step` time per frame, mean | - | 0.40 ms |
+| AI `step` time per frame, P95 | - | 1.24 ms |
+| Path computations per 30 s | 0 | 2325 |
+
+Read these numbers with their conditions:
+
+- Roblox Studio Play on one PC (Intel Core Ultra 7 255U, 31.5 GB). **Not a dedicated server.**
+- Targets are scripted models, not players. No remote clients and no network latency.
+- The frame interval is capped near 60 Hz, so it does not show how much headroom is left.
+- Path computation CPU time was not measured separately.
+- Runs disturbed by another game on the same PC are excluded from these figures and kept
+  in the raw data, with the reason.
+- One run showed a chasing NPC standing still for 3 seconds. The cause is not identified.
+
+Details and raw data: [docs/performance-baseline.md](docs/performance-baseline.md) (Japanese).
+
+## Multiplayer Verification
+
+Studio test with 1 server, 2 clients, real player characters and R15 enemies.
+Ten scenarios cover detection, target switching, cancellation, occlusion, server damage,
+ForceField, death / respawn / leave, enemy removal, several enemies and client sync.
+No defect in the game code was found.
+
+- Full run: 63 of 66 checks passed. The 3 failures were traced to the test harness
+  (log aggregation and position sampling time).
+- Focused re-check of those areas: 23 of 23. Two seconds after an enemy stops, client and
+  server positions differ by at most 0.005 studs. While moving, clients trail the server
+  path by about 0.2 - 0.26 s.
+
+**Not verified:** keyboard or touch controlled players, visual smoothness, added network
+latency, published servers, and three or more players.
+
+Details: [docs/multiplayer-validation.md](docs/multiplayer-validation.md) (Japanese).
+
+## Known Limitations
+
+- Line of sight is a single ray between root parts, and other enemies block it. In a
+  50 NPC measurement, most moments of lost sight were caused by other NPCs.
+- Search lasts 5 seconds; a long detour may not reach the last seen position in time.
+- Slow path computation reduces how much a chasing enemy advances.
+- A target that cannot be reached on foot is not handled specially.
+- Cancellation is cooperative: a movement that never returns blocks its coordinator.
+- No attack animations or animation-synchronized hit detection.
+- No client-to-server actions exist, so remote request validation is not implemented.
+- "Server-authoritative" here means that AI and damage run on the server. It does not use
+  Roblox's Server Authority (`AuthorityMode`) feature.
+
+## Roadmap (not implemented)
+
+CI, object pooling, remote validation, inventory, skills, data persistence, UI and stage
+management.
+
+## Getting Started
+
+Requirements: Roblox Studio, [Rokit](https://github.com/rojo-rbx/rokit), Git and the Rojo
+Studio plugin. **The plugin version must match the Rojo version in `rokit.toml` (7.7.1)**;
+otherwise files may not sync.
+
+```sh
+rokit install
+rojo build default.project.json -o EngineeringLab.rbxl   # overwrites an existing file
+rojo serve default.project.json --port 34873             # then connect the plugin
+```
+
+**Tests:** press Play. `TestRunner` runs on the Studio server and prints to Output.
+
+**Demo:** the built place has no models. Add an anchored floor, a `SpawnLocation` and an R15
+rig named `TestEnemy` directly under `Workspace` (unanchored), put the spawn more than
+60 studs away, press Play and walk up to it. The enemy exposes its state in the `AIState`
+attribute.
+
+**Benchmark and multiplayer scripts:** [tests/benchmarks](tests/benchmarks/README.md),
+[tests/multiplayer](tests/multiplayer/README.md) (Japanese). Neither runs on a normal Play.
+
+**Quality checks:**
+
+```sh
+stylua --check src tests
+selene src tests
+git diff --check
+rojo sourcemap default.project.json -o sourcemap.json
+luau-lsp analyze --platform=roblox --sourcemap=sourcemap.json \
+  --definitions=@roblox=<path to globalTypes.d.luau> src tests
+```
+
+The type check reports one known error: `TestRunner` loads test modules dynamically
+(`Unknown require: unsupported path`).
+
+## Project Structure
 
 ```text
 src/
-  Shared/
   Server/
-    Core/
-      StateMachine.luau
-    Enemy/
-      EnemyConfig.luau
-      EnemyBrain.luau
-      EnemyController.luau
-    Combat/
-      AttackCooldown.luau
-      DamageService.luau
-    EnemyDemo.server.luau
-  Client/
+    Core/         StateMachine, CancellationToken
+    Enemy/        EnemyController, EnemyBrain, EnemyConfig
+    Combat/       AttackCooldown, DamageService
+    Spatial/      LineOfSight, TargetMemory
+    Navigation/   NavigationSession, MovementCoordinator, PathPlanner,
+                  PathFollower, WaypointCursor, HumanoidMovement
+  Shared/         Config
+  Client/         Main (startup only)
 tests/
-  helpers/
-    Assert.luau
-  unit/
-    StateMachine.spec.luau
-    EnemyBrain.spec.luau
-    AttackCooldown.spec.luau
-    DamageService.spec.luau
-  TestRunner.server.luau
-docs/
-  architecture.md
-  design-decisions.md
-  specs/
-    state-machine.md
+  unit/           automated tests
+  benchmarks/     load measurement
+  multiplayer/    server and client verification
+docs/             architecture, decisions, measurement reports
 ```
-
-主要なファイルのみを記載しています。
-
-## Engineering Principles
-
-| Principle                                      | Application                                                      |
-| ---------------------------------------------- | ---------------------------------------------------------------- |
-| Type Safety                                    | `--!strict`、Optional型、nilチェック、引数・戻り値の型定義       |
-| Readability                                    | 関数名・変数名から目的や役割が伝わる自己説明的なコード           |
-| Separation of Concerns / Single Responsibility | 行動判断・操作・攻撃間隔・ダメージ処理の分離                     |
-| Server Authority                               | ターゲット検知、攻撃可否、ダメージ適用をサーバー側で実行         |
-| Reusability                                    | 敵AIに依存しないStateMachine、AttackCooldown、DamageService      |
-| Testability                                    | ロジックの分離、外部からの時刻入力、独立したテストフィクスチャ   |
-| Defensive Programming                          | 不正な状態定義、負数、無限大、NaNなどの入力を検証                |
-| Performance Awareness                          | 攻撃判定でAI更新をブロックしない設計。負荷計測と最適化は今後実施 |
-
-## Systems & Roadmap
-
-| System              | Scope                                                     | Status      |
-| ------------------- | --------------------------------------------------------- | ----------- |
-| State Machine       | FSM / Transition Validation                               | Implemented |
-| Enemy AI            | State-based Behavior / Target Detection / Direct Movement | Implemented |
-| Combat              | Cooldown / Distance Check / Damage / ForceField           | Implemented |
-| Test Infrastructure | Test Runner / Assertions / Automated Tests                | Implemented |
-| Line of Sight       | Raycast-based Visibility / Obstacle Check                 | Planned     |
-| Pathfinding         | Obstacle-aware Navigation                                 | Planned     |
-| Networking          | Multiplayer Validation / Remote Security                  | Planned     |
-| Performance         | Profiling / Load Testing                                  | Planned     |
-| CI                  | Automated Quality Checks                                  | Planned     |
-| Inventory           | Item Management                                           | Planned     |
-| Skill               | Skill Execution / Cooldown Integration                    | Planned     |
-| Data Persistence    | Save / Load                                               | Planned     |
-| Object Pool         | Resource Management                                       | Planned     |
-| UI Management       | Event-driven UI                                           | Planned     |
-| Stage Management    | Stage Lifecycle                                           | Planned     |
-
-### Current Limitations
-
-- 敵の移動は直接追跡（`Humanoid:MoveTo()`）を使用しており、障害物回避は未実装です。
-- 攻撃判定は距離ベースです。Raycastによる視界判定や、アニメーションと同期したヒット判定は未実装です。
-- マルチプレイヤーでの負荷・通信・ネットワーク所有権に関する検証は今後の課題です。
-- 現在はゲームシステムの技術デモであり、完成したゲーム作品ではありません。
-
-## Testing & Quality Assurance
-
-### Automated Test Results
-
-Verified: 2026-12-14 / Roblox Studio (Server)
-
-| Test Suite     | Passed | Failed |  Total |
-| -------------- | -----: | -----: | -----: |
-| StateMachine   |     14 |      0 |     14 |
-| EnemyBrain     |     10 |      0 |     10 |
-| AttackCooldown |     11 |      0 |     11 |
-| DamageService  |      5 |      0 |      5 |
-| **Total**      | **40** |  **0** | **40** |
-
-```text
-[TestRunner] Total: 40 | Passed: 40 | Failed: 0 | Load failed: 0
-```
-
-主な検証内容は、状態遷移の妥当性、インスタンス間の独立性、
-検知距離・攻撃距離の境界値、クールダウンの境界値と状態保持、
-不正な数値の拒否、致死ダメージ、死亡済みの対象、ForceField保護です。
-
-StateMachine・EnemyBrain・AttackCooldownのロジックテストに加え、
-DamageServiceでは実際のRoblox Humanoidを用いたコンポーネントテストを行っています。
-
-### Manual Integration Testing
-
-| Scenario                                             | Result                        |
-| ---------------------------------------------------- | ----------------------------- |
-| Idle / Chase / Attackの切り替え                      | Verified                      |
-| プレイヤーへの追跡・ダメージ・死亡                   | Verified                      |
-| リスポーン時のForceFieldによる保護                   | Verified                      |
-| 手動で追加したForceFieldの保護                       | Requires further verification |
-| 攻撃間隔の実測、攻撃停止条件、複数プレイヤーでの検証 | Requires further verification |
-
-自動テストの結果と実際のゲーム内動作を区別して記録しています。
-
-### Smoke Test Results
-
-Verified: 2026-12-13
-
-| Test Case               | Result |
-| ----------------------- | ------ |
-| Rojo Build              | PASS   |
-| Server Script Execution | PASS   |
-| Client Script Execution | PASS   |
-| Shared Module Loading   | PASS   |
-| Rojo Live Sync          | PASS   |
-
-## Development Workflow
-
-1. Requirements Definition / System Design
-2. Test Design
-3. RED — 期待する理由でテストが失敗することを確認
-4. GREEN — 仕様を満たす実装を作成し、テストを通過させる
-5. REFACTOR — テスト結果を維持しながら可読性・保守性を改善
-6. Static Analysis / Code Review / Integration Testing
-7. Documentation / Pull Request / Merge
-
-GitHub Flowを採用し、機能単位のブランチで実装・検証・レビューを進めます。
-パフォーマンスの計測が必要な機能については、別途プロファイリングを実施する方針です。
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
 - [Design Decisions](docs/design-decisions.md)
-- [State Machine Specification](docs/specs/state-machine.md)
+- [Performance Baseline](docs/performance-baseline.md)
+- [Multiplayer Validation](docs/multiplayer-validation.md)
+- [Changelog](CHANGELOG.md)
 
-## Getting Started
+## Development Workflow
 
-### Prerequisites
-
-- Roblox Studio
-- Rokit
-- Rojo Studio Plugin
-- Git
-
-### Install Development Tools
-
-リポジトリのルートディレクトリで実行します。
-
-```sh
-rokit install
-```
-
-### Build
-
-```sh
-rojo build default.project.json -o EngineeringLab.rbxl
-```
-
-生成した `EngineeringLab.rbxl` をRoblox Studioで開きます。
-
-### Development / Live Sync
-
-```sh
-rojo serve default.project.json --port 34873
-```
-
-Rojo Studio Pluginから `localhost:34873` に接続します。
-ブランチ切り替え時はPlayを停止し、RojoをDisconnectしてサーバーを停止してから切り替え、再接続する運用とします。
-
-### Run Automated Tests
-
-Roblox StudioでPlay（F5）を実行します。
-Studioのサーバー側でTestRunnerが実行され、Outputウィンドウにテスト結果が表示されます。
-
-### Run Enemy & Combat Demo
-
-ビルドしたPlaceにテスト用モデルが含まれていない場合は、Studioで以下の構成を用意します。
-
-1. `Workspace` に床（Anchored）と `SpawnLocation` を配置する。
-2. R15などのHumanoidを持つRigを作り、`Workspace` 直下に `TestEnemy` という名前で配置する。
-3. Rigに `Humanoid` と `HumanoidRootPart` が存在し、移動を妨げるAnchored設定がないことを確認する。
-4. スポーン位置を敵から検知範囲外（例：70 studs）に配置する。
-5. Play（F5）を開始し、敵に近づいて追跡と攻撃を確認する。
-
-`EnemyDemo` はStudio内で実行され、`TestEnemy` を起動対象とします。
-敵の `AIState` 属性とOutputウィンドウの `[EnemyAI]` / `[Combat]` ログで動作を確認できます。
-
-### Code Quality Checks
-
-```sh
-stylua src tests
-stylua --check src tests
-selene src tests
-git diff --check
-```
-
-Luau Language Serverによる型チェックも開発時に実施します。
+Design, test design, RED, GREEN, REFACTOR, static analysis and review, integration check,
+documentation, pull request. GitHub Flow with one branch per feature.
 
 ## AI-Assisted Development
 
-開発工程の一部ではAIを活用しています。
+AI is used in part of the development process: exploring designs, speeding up
+implementation, reviewing code, listing test cases and isolating causes of problems.
 
-AIによるコード生成そのものを目的とするのではなく、設計の検討、実装の効率化、
-コードレビュー、テストケースの洗い出し、原因の切り分けなどに活用しています。
-
-生成されたコードについては、開発者自身が仕様との整合性、品質、安全性を確認し、
-実行結果やテストに基づいて修正・検証します。
-アルゴリズムの理解と設計判断を重視し、技術を継続的に習得していきます。
+Generating code with AI is not the goal in itself. The developer checks generated code
+against the specification for quality and safety, and verifies and corrects it based on
+test and execution results, with an emphasis on understanding the algorithms and design
+decisions.
 
 ## Author
 
-Roblox Game Developer / Programmer
+Roblox game developer / programmer with a background in business application development,
+maintenance of existing systems and web front-end development.
 
-業務アプリケーション開発・既存システムの保守改修・Webフロントエンド開発の経験を活かし、
-Roblox / Luauによるゲームシステム開発に取り組んでいます。
-
-Background:
-
-- Business Application Development / System Maintenance
-- Web / Frontend Development
 - VBA / VB.NET / C#
 - JavaScript / TypeScript
 - Roblox / Luau
-- 3D Modeling with Blender
+- 3D modeling with Blender

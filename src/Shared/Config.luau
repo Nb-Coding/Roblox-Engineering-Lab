@@ -1,7 +1,7 @@
 --!strict
 local Config = {
     ProjectName = "Roblox Engineering Lab",
-    Version = "0.1.0",
+    Version = "0.2.0",
 }
 
 return table.freeze(Config)
