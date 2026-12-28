@@ -76,4 +76,83 @@ return {
             end)
         end,
     },
+    {
+        name = "RRG-004: Invalid remote name",
+        run = function()
+            withTestFolder(function(folder)
+                local registry = RemoteRegistry.new(folder)
+
+                for _, name in
+                    {
+                        "",
+                        " ",
+                        "Use Skill",
+                        "1Skill",
+                        "../Skill",
+                        string.rep("A", 65),
+                    }
+                do
+                    local success, errorMessage = pcall(function()
+                        return registry.getOrCreateEvent(name)
+                    end)
+
+                    Assert.equal(success, false, "Invalid name must be rejected")
+
+                    Assert.contains(
+                        tostring(errorMessage),
+                        "Invalid remote name",
+                        "Error must explain the invalid name"
+                    )
+                end
+
+                Assert.equal(#folder:GetChildren(), 0, "No remote may be created")
+            end)
+        end,
+    },
+    {
+        name = "RRG-005: Reject duplicate remote names",
+        run = function()
+            withTestFolder(function(folder)
+                for _ = 1, 2 do
+                    local event = Instance.new("RemoteEvent")
+                    event.Name = "UseSkill"
+                    event.Parent = folder
+                end
+
+                local registry = RemoteRegistry.new(folder)
+
+                local success, errorMessage = pcall(function()
+                    return registry.getOrCreateEvent("UseSkill")
+                end)
+
+                Assert.equal(success, false, "Duplicate names must be rejected")
+
+                Assert.contains(
+                    tostring(errorMessage),
+                    "Duplicate remote name",
+                    "Error must explain the duplicate"
+                )
+
+                Assert.equal(#folder:GetChildren(), 2, "Existing remotes must be preserved")
+            end)
+        end,
+    },
+    {
+        name = "RRG-006: Container independence",
+        run = function()
+            withTestFolder(function(firstFolder)
+                withTestFolder(function(secondFolder)
+                    local firstRegistry = RemoteRegistry.new(firstFolder)
+                    local secondRegistry = RemoteRegistry.new(secondFolder)
+
+                    local first = firstRegistry.getOrCreateEvent("UseSkill")
+                    local second = secondRegistry.getOrCreateEvent("UseSkill")
+
+                    Assert.equal(first == second, false, "Remotes must be independent")
+                    Assert.equal(first.Parent, firstFolder, "First container")
+                    Assert.equal(second.Parent, secondFolder, "Second container")
+                end)
+            end)
+        end,
+    },
 }
