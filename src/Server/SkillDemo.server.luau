@@ -55,20 +55,22 @@ local binding = RemoteEventBinding.bind(useSkillEvent, {
     -- end,
 
     executeRequest = function(userId, payload)
-    local humanoid = getHumanoid(userId)
-    local healthBefore = if humanoid then humanoid.Health else nil
+        local humanoid = getHumanoid(userId)
+        local healthBefore = if humanoid then humanoid.Health else nil
 
-    local success, reason =
-        skillService.tryUseSkill(userId, payload)
+        local success, reason = skillService.tryUseSkill(userId, payload)
 
-    local healthAfter = if humanoid then humanoid.Health else nil
+        local healthAfter = if humanoid then humanoid.Health else nil
 
-    print(
-        "[SkillDemo]",
-        if success then "Accepted" else reason,
-        "HP:", healthBefore, "->", healthAfter
-    )
-end,
+        print(
+            "[SkillDemo]",
+            if success then "Accepted" else reason,
+            "HP:",
+            healthBefore,
+            "->",
+            healthAfter
+        )
+    end,
 })
 
 local removingConnection = Players.PlayerRemoving:Connect(function(player)

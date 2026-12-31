@@ -27,7 +27,7 @@ local combatLog: { any } = {}
 -- Combat lines of the unit tests, which are not part of the scenarios
 local ignoredCombatLines = 0
 -- The number of tests on main; a different total means that tests were lost or added
-local EXPECTED_TESTS = 137
+local EXPECTED_TESTS = 192
 local errorMessages: { string } = {}
 local warningMessages: { string } = {}
 local remote: RemoteEvent

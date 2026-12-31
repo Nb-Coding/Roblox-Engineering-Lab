@@ -8,8 +8,7 @@ if not RunService:IsStudio() then
     return
 end
 
-local remoteFolder =
-    ReplicatedStorage.EngineeringLab:WaitForChild("SkillDemoRemotes", 10)
+local remoteFolder = ReplicatedStorage.EngineeringLab:WaitForChild("SkillDemoRemotes", 10)
 
 if not remoteFolder then
     return

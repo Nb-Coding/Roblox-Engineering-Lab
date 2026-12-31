@@ -2,8 +2,9 @@
 
 > **Summary (English):** The main decisions are strict Luau, server-side combat, an FSM for
 > enemy behavior, cooperative cancellation, "latest wins" movement coordination, path
-> computation kept apart from movement, injected dependencies, a target switch threshold
-> and an attack exit grace period. Each record lists its trade-offs. Written in Japanese.
+> computation kept apart from movement, injected dependencies, a target switch threshold,
+> an attack exit grace period, clients sending intent only, token bucket rate limiting,
+> ordered request checks and per-player state cleanup. Each record lists its trade-offs. Written in Japanese.
 
 技術選定と設計上の判断を記録する。
 
@@ -132,3 +133,45 @@
 結果は、除外した実行を含めて保存する。
 
 **Consequences:** 本体コードを変えずに検証できる。自動実行（CI）はまだない。
+
+## ADR-013: クライアントは操作の要求だけを送る
+
+**Status:** Accepted
+
+**Context:** クライアントの処理は改変できるため、送られた回復量やHPは信用できない。
+
+**Decision:** クライアントはスキルIDだけを送る。回復量、クールダウン、生存の確認はサーバーの
+`SkillService`が持つ。ここでの「サーバー主導」は、Robloxの`AuthorityMode`機能ではない。
+
+**Consequences:** 回復量をクライアントから指定できない。クライアント側の予測はなく、結果はHPの
+複製で分かる。
+
+## ADR-014: トークンバケットで通信頻度を制限する
+
+**Status:** Accepted
+
+**Decision:** プレイヤーごとに、容量と補充速度を持つトークンバケットを使う。時刻は引数で渡す。
+回復デモは容量2、毎秒1回分。スキルのクールダウン（3秒）とは別に持つ。
+
+**Consequences:** 短い連続操作を許しつつ、継続する大量の要求を抑える。実時間を待たずにテストできる。
+ネットワークやエンジンの受信自体は止められない。実際のRemote通信での結果は詳細未記録。
+
+## ADR-015: 要求の検証は決まった順で行う
+
+**Status:** Accepted
+
+**Decision:** 頻度制限、引数の個数（ちょうど1個）、入力の検証、実行の順に処理する。
+検証と実行の例外は捕捉し、理由を戻り値にする。
+
+**Consequences:** 不正な要求も制限の対象になり、そのトークンを消費する。クライアントには理由を
+返さない。`ValidationError`と`ExecutionError`は、戻り値を使わない現状ではログに残らない。
+
+## ADR-016: プレイヤーの識別と状態はサーバーで管理する
+
+**Status:** Accepted
+
+**Decision:** `OnServerEvent`が渡すプレイヤーの`UserId`を使い、クライアントが送る値で識別しない。
+1つのRemoteへの二重の接続はエラーにする。退出時にプレイヤーごとの状態を削除する。
+
+**Consequences:** 他人になりすました要求ができず、退出後の状態が残らない。入り直すと通信頻度制限と
+クールダウンはリセットされる。

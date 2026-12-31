@@ -27,22 +27,19 @@ coverage/
 !.env.example
 
 # IDE / Editor
-# VSCode
+# VSCode: only extensions.json is shared
 .vscode/*
-!.vscode/settings.json
 !.vscode/extensions.json
+
+# AI local settings
+.claude/settings.local.json
 
 # OS
 .DS_Store
 Thumbs.db
 Desktop.ini
 
-# AI local settings
-.claude/settings.local.json
-
 # my Local txt
-.txt
+/git-prefix-memo.txt
 
-# Generated files
-sourcemap.json
 roblox.yml

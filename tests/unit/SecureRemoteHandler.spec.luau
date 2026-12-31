@@ -166,39 +166,38 @@ return {
         end,
     },
     {
-    name = "SRH-009: Reject extra arguments",
-    run = function()
-        local handler, executedUsers = createTestHandler()
+        name = "SRH-009: Reject extra arguments",
+        run = function()
+            local handler, executedUsers = createTestHandler()
 
-        local success, reason =
-            handler.handleRequest(100, "UseSkill", "Extra")
+            local success, reason = handler.handleRequest(100, "UseSkill", "Extra")
 
-        Assert.equal(success, false, "Extra arguments must be rejected")
-        Assert.equal(reason, "InvalidPayload", "Rejection reason")
-        Assert.equal(#executedUsers, 0, "Must not execute")
-    end,
-},
-{
-    name = "SRH-010: Reject missing payload",
-    run = function()
-        local handler = SecureRemoteHandler.new({
-            capacity = 2,
-            refillPerSecond = 1,
-            getTime = function()
-                return 0
-            end,
-            validatePayload = function(_payload)
-                return true
-            end,
-            executeRequest = function(_userId, _payload)
-                error("Must not execute")
-            end,
-        })
+            Assert.equal(success, false, "Extra arguments must be rejected")
+            Assert.equal(reason, "InvalidPayload", "Rejection reason")
+            Assert.equal(#executedUsers, 0, "Must not execute")
+        end,
+    },
+    {
+        name = "SRH-010: Reject missing payload",
+        run = function()
+            local handler = SecureRemoteHandler.new({
+                capacity = 2,
+                refillPerSecond = 1,
+                getTime = function()
+                    return 0
+                end,
+                validatePayload = function(_payload)
+                    return true
+                end,
+                executeRequest = function(_userId, _payload)
+                    error("Must not execute")
+                end,
+            })
 
-        local success, reason = handler.handleRequest(100)
+            local success, reason = handler.handleRequest(100)
 
-        Assert.equal(success, false, "Missing payload must be rejected")
-        Assert.equal(reason, "InvalidPayload", "Rejection reason")
-    end,
-},
+            Assert.equal(success, false, "Missing payload must be rejected")
+            Assert.equal(reason, "InvalidPayload", "Rejection reason")
+        end,
+    },
 }

@@ -2,6 +2,33 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- Token bucket `RateLimiter`, `RequestValidator` and `RemoteRegistry`.
+- `SecureRemoteHandler` and `RemoteEventBinding` with per-player state cleanup.
+- Server-side `SkillService` with a `Heal` skill and cooldown.
+- Studio-only heal demo: press `H` to send the request.
+- Security architecture documents in English and Japanese, and security decision records.
+
+### Changed
+
+- Automated tests grew from 137 to 192: RateLimiter 12, RequestValidator 11,
+  RemoteRegistry 6, SecureRemoteHandler 10, RemoteEventBinding 3, SkillService 8 and
+  SkillNetwork 5.
+
+### Verified
+
+- Two clients in Studio: using the heal skill, and no healing from a wrong data type, an
+  extra argument or an undefined skill.
+
+### Known Issues
+
+- The result of rate limiting over real remote traffic is not recorded in detail.
+- These controls do not prevent platform vulnerabilities such as remote code execution.
+- Performance and enemy AI multiplayer results are from v0.2.0 and were not measured again.
+
 ## [0.2.0] - Unreleased
 
 ### Added

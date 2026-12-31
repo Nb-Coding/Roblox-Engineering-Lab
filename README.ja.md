@@ -2,13 +2,14 @@
 
 # Roblox Engineering Lab
 
-Roblox / Luauの技術ポートフォリオです。サーバー側で動く敵AIを、型を付けた小さくテストしやすい
-モジュールで構築し、動作・性能・限界を計測して記録しています。
+Roblox / Luauの技術ポートフォリオです。サーバー側で動く敵AIと、検証を通したクライアントから
+サーバーへのスキル要求を、型を付けた小さくテストしやすいモジュールで構築し、動作・性能・限界を
+計測して記録しています。
 
 ![Luau](https://img.shields.io/badge/Language-Luau%20--!strict-00A2FF)
 ![Rojo](https://img.shields.io/badge/Workflow-Rojo-7957D5)
-![Version](https://img.shields.io/badge/Version-v0.2.0-blue)
-![Tests](https://img.shields.io/badge/Tests-137%2F137%20%28Studio%29-brightgreen)
+![Version](https://img.shields.io/badge/Version-v0.3.0-blue)
+![Tests](https://img.shields.io/badge/Tests-192%2F192%20%28Studio%29-brightgreen)
 
 完成したゲームではなく、ゲームシステムの技術デモです。
 
@@ -19,8 +20,10 @@ Roblox / Luauの技術ポートフォリオです。サーバー側で動く敵A
 | 敵AI | 有限状態機械（`Idle` / `Chase` / `Attack` / `Search` / `Dead`）、視界判定、目標記憶、経路探索 |
 | 非同期処理 | 協調的キャンセル、Latest Wins方式の移動調停、古い結果の破棄 |
 | 戦闘 | サーバー側での攻撃直前の再検証、クールダウン、ForceField対応 |
+| 通信 | 通信頻度制限、入力検証、サーバー側でのプレイヤー識別と状態の後始末 |
+| スキル | サーバーが実行とクールダウンを管理する回復スキル（Studio限定のデモ） |
 | テスト容易性 | 時刻、対象、経路計算、移動の依存性注入 |
-| 品質 | 自動テスト137件、StyLua、Selene、Luau strictの型チェック |
+| 品質 | 自動テスト192件、StyLua、Selene、Luau strictの型チェック |
 | 性能 | NPC 50体までの負荷計測（生データあり） |
 | マルチプレイヤー | Studioのサーバー1・クライアント2でのスクリプト検証 |
 
@@ -91,23 +94,72 @@ stateDiagram-v2
 
 各モジュールの責務、処理の流れ、ライフサイクルは[アーキテクチャ](docs/architecture.md)を参照してください。
 
+## 通信セキュリティと回復スキル
+
+クライアントが送るのは「使いたいスキル」だけです。実行の可否と回復量はサーバーが決めます。
+
+```mermaid
+sequenceDiagram
+    participant C as Client（SkillDemo）
+    participant B as RemoteEventBinding
+    participant H as SecureRemoteHandler
+    participant S as SkillService
+
+    C->>B: FireServer("Heal")
+    Note over B: playerはエンジンが渡す
+    B->>H: handleRequest(player.UserId, ...)
+    Note over H: 1. 通信頻度制限<br/>2. 引数はちょうど1個<br/>3. 1〜32バイトの文字列
+    alt 検証に失敗
+        Note over H: 破棄し、何も実行しない
+    else すべて通過
+        H->>S: tryUseSkill(userId, skillId)
+        Note over S: 既知のスキル、生存、クールダウン
+        S->>S: HPを20回復（MaxHealthまで）
+    end
+    Note over C,S: 応答は返さない。HPは標準の複製でクライアントに届く
+```
+
+| モジュール | 責務 |
+|---|---|
+| [`RateLimiter`](src/Server/Network/RateLimiter.luau) | トークンバケット。デモはプレイヤーごとに連続2回まで、毎秒1回分を補充 |
+| [`RequestValidator`](src/Server/Network/RequestValidator.luau) | 型、範囲、サイズ、有限値の検証 |
+| [`RemoteRegistry`](src/Server/Network/RemoteRegistry.luau) | RemoteEventの作成と再利用。不正な名前、重複、衝突を拒否 |
+| [`SecureRemoteHandler`](src/Server/Network/SecureRemoteHandler.luau) | 頻度制限、引数の個数、入力検証、実行。例外を捕捉 |
+| [`RemoteEventBinding`](src/Server/Network/RemoteEventBinding.luau) | Remoteごとに1つの処理を接続し、退出時にプレイヤーの状態を解放 |
+| [`SkillService`](src/Server/Skill/SkillService.luau) | `Heal`：HPを20回復（`MaxHealth`まで）、クールダウン3秒、生存中のみ |
+
+通信頻度制限を最初に確認するため、拒否される要求もトークンを消費します。
+
+**Studioの2クライアントで確認：** 回復スキルの操作と、不正なデータ型、余分な引数、未定義の
+スキルでは回復しないこと。
+
+**詳細未記録：** 実際のRemote通信でのレート制限の結果。制限の動作は自動テストで確認しています。
+
+これらはアプリケーションレベルの対策です。RobloxエンジンやOSなど、プラットフォーム側の脆弱性や
+RCE（リモートコード実行）を防ぐものではありません。脅威モデルと限界は
+[セキュリティアーキテクチャ](docs/security.ja.md)を参照してください。
+
 ## テスト
 
-2026-12-28にRoblox Studioのサーバーで137件すべて合格しました。
+Roblox Studioのサーバーで192件すべて合格しました。
 
 | スイート | 件数 | スイート | 件数 |
 |---|---:|---|---:|
-| EnemyController | 20 | TargetMemory | 10 |
+| EnemyController | 20 | RequestValidator | 11 |
 | EnemyBrain | 18 | PathFollower | 8 |
 | StateMachine | 14 | HumanoidMovement | 8 |
+| RateLimiter | 12 | SkillService | 8 |
 | AttackCooldown | 11 | WaypointCursor | 7 |
-| MovementCoordinator | 10 | DamageService | 5 |
-| NavigationSession | 10 | LineOfSight | 5 |
-| NavigationCancellation（結合） | 4 | CancellationToken | 4 |
-| PathPlanner | 3 | **合計** | **137** |
+| MovementCoordinator | 10 | RemoteRegistry | 6 |
+| NavigationSession | 10 | DamageService | 5 |
+| TargetMemory | 10 | LineOfSight | 5 |
+| SecureRemoteHandler | 10 | SkillNetwork（結合） | 5 |
+| NavigationCancellation（結合） | 4 | RemoteEventBinding | 3 |
+| CancellationToken | 4 | PathPlanner | 3 |
+| | | **合計** | **192** |
 
 ```text
-[TestRunner] Total: 137 | Passed: 137 | Failed: 0 | Load failed: 0
+[TestRunner] Total: 192 | Passed: 192 | Failed: 0 | Load failed: 0
 ```
 
 ロジックだけのテストと、実際のHumanoidや`PathfindingService`を使うテストがあります。
@@ -115,6 +167,7 @@ stateDiagram-v2
 ## 性能
 
 R15のNPC 50体と模擬の対象5体。30秒×3回の中央値です。
+v0.2.0で計測した値で、v0.3.0では再計測していません。
 
 | 項目 | 0体 | 50体 |
 |---|---:|---:|
@@ -136,7 +189,8 @@ R15のNPC 50体と模擬の対象5体。30秒×3回の中央値です。
 
 ## マルチプレイヤー検証
 
-Studioのサーバー1・クライアント2で、実際のプレイヤーキャラクターとR15の敵を使いました。
+v0.2.0で実施した敵AIの検証です。Studioのサーバー1・クライアント2で、実際のプレイヤー
+キャラクターとR15の敵を使いました。
 検知、対象切り替え、キャンセル、遮蔽、サーバー側ダメージ、ForceField、死亡・復活・退出、
 敵の削除、複数の敵、状態同期の10項目を確認し、ゲーム本体の不具合は見つかりませんでした。
 
@@ -158,13 +212,15 @@ Studioのサーバー1・クライアント2で、実際のプレイヤーキャ
 - 歩いて到達できない対象への特別な対応はありません
 - キャンセルは協調的なため、戻らない移動処理があると調停役が停止します
 - 攻撃アニメーションや、アニメーションと同期したヒット判定はありません
-- クライアントからサーバーへの操作要求がないため、Remoteの検証は未実装です
+- スキルは`Heal`のみで、デモはStudioでだけ動きます
+- 拒否した要求には応答を返さず、`SkillService`より前で止まった要求はログにも出しません
+- 通信頻度制限とクールダウンの状態は退出時に削除するため、入り直すとリセットされます
 - 「サーバー権威」は、AIとダメージ処理をサーバーで実行するという意味です。Robloxの
   Server Authority（`AuthorityMode`）機能は使っていません
 
 ## 今後の予定（未実装）
 
-CI、Object Pool、Remoteの検証、インベントリ、スキル、データ永続化、UI管理、ステージ管理。
+CI、Object Pool、インベントリ、データ永続化、UI管理、ステージ管理。
 
 ## セットアップ
 
@@ -182,6 +238,9 @@ rojo serve default.project.json --port 34873             # 起動後にプラグ
 **デモ：** ビルドしたPlaceにはモデルがありません。Anchoredの床、`SpawnLocation`、`Workspace`直下に
 `TestEnemy`という名前のR15のRig（Anchoredなし）を配置し、スポーンを60 studsより離して、
 Playしてから近づきます。敵の状態は`AIState`属性で確認できます。
+
+**回復デモ：** Playを実行し、サーバー側でキャラクターのHPを減らしてから`H`キーを押します。
+結果と前後のHPがサーバーのOutputに表示されます。
 
 **ベンチマークとマルチプレイヤー検証：** [tests/benchmarks](tests/benchmarks/README.md)、
 [tests/multiplayer](tests/multiplayer/README.md)。どちらも通常のPlayでは実行されません。
@@ -206,13 +265,16 @@ luau-lsp analyze --platform=roblox --sourcemap=sourcemap.json \
 src/
   Server/
     Core/         StateMachine, CancellationToken
+    Network/      RateLimiter, RequestValidator, RemoteRegistry,
+                  SecureRemoteHandler, RemoteEventBinding
+    Skill/        SkillService
     Enemy/        EnemyController, EnemyBrain, EnemyConfig
     Combat/       AttackCooldown, DamageService
     Spatial/      LineOfSight, TargetMemory
     Navigation/   NavigationSession, MovementCoordinator, PathPlanner,
                   PathFollower, WaypointCursor, HumanoidMovement
   Shared/         Config
-  Client/         Main（起動処理のみ）
+  Client/         Main（起動処理）, SkillDemo（回復の入力）
 tests/
   unit/           自動テスト
   benchmarks/     負荷計測
@@ -224,6 +286,7 @@ docs/             設計、意思決定、計測の報告
 
 - [アーキテクチャ](docs/architecture.md)
 - [設計上の意思決定](docs/design-decisions.md)
+- [セキュリティアーキテクチャ](docs/security.ja.md)（[English](docs/security.md)）
 - [性能の基準値](docs/performance-baseline.md)
 - [マルチプレイヤー動作検証](docs/multiplayer-validation.md)
 - [変更履歴](CHANGELOG.md)

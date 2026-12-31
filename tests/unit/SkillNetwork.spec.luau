@@ -3,15 +3,9 @@
 local ServerScriptService = game:GetService("ServerScriptService")
 local EngineeringLab = ServerScriptService.EngineeringLab
 
-local SecureRemoteHandler = require(
-    EngineeringLab.Network.SecureRemoteHandler
-)
-local RequestValidator = require(
-    EngineeringLab.Network.RequestValidator
-)
-local SkillService = require(
-    EngineeringLab.Skill.SkillService
-)
+local SecureRemoteHandler = require(EngineeringLab.Network.SecureRemoteHandler)
+local RequestValidator = require(EngineeringLab.Network.RequestValidator)
+local SkillService = require(EngineeringLab.Skill.SkillService)
 
 local Assert = require(script.Parent.Parent.helpers.Assert)
 
@@ -153,8 +147,7 @@ return {
                 Assert.equal(network.first.Health, 70, "Cooldown must apply")
                 Assert.equal(network.second.Health, 70, "Second player must heal")
 
-                local success, reason =
-                    network.handler.handleRequest(100, "Heal")
+                local success, reason = network.handler.handleRequest(100, "Heal")
 
                 Assert.equal(success, false, "Rate limit must apply")
                 Assert.equal(reason, "RateLimited", "Rejection reason")
