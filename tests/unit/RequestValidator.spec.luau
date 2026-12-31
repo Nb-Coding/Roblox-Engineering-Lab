@@ -22,16 +22,9 @@ return {
     {
         name = "VAL-002: Invalid numbers and types",
         run = function()
-            for _, value in
-                {
-                    math.huge,
-                    -math.huge,
-                    0 / 0,
-                    "10",
-                    false,
-                    {},
-                }
-            do
+            local invalidValues: { unknown } = { math.huge, -math.huge, 0 / 0, "10", false, {} }
+
+            for _, value in invalidValues do
                 Assert.equal(
                     RequestValidator.isFiniteNumber(value),
                     false,
@@ -57,7 +50,9 @@ return {
     {
         name = "VAL-004: Invalid number range",
         run = function()
-            for _, value in { -1, 101, math.huge, 0 / 0, "50" } do
+            local invalidValues: { unknown } = { -1, 101, math.huge, 0 / 0, "50" }
+
+            for _, value in invalidValues do
                 Assert.equal(
                     RequestValidator.isNumberInRange(value, 0, 100),
                     false,
@@ -103,7 +98,9 @@ return {
     {
         name = "VAL-007: Invalid strings",
         run = function()
-            for _, value in { "", "abcdef", "あい", 123, false, {} } do
+            local invalidValues: { unknown } = { "", "abcdef", "あい", 123, false, {} }
+
+            for _, value in invalidValues do
                 Assert.equal(
                     RequestValidator.isNonEmptyString(value, 5),
                     false,
@@ -145,14 +142,10 @@ return {
     {
         name = "VAL-010: Invalid Vector3 type",
         run = function()
-            for _, value in
-                {
-                    10,
-                    "Vector3",
-                    Vector2.zero,
-                    { X = 0, Y = 0, Z = 0 },
-                }
-            do
+            local invalidValues: { unknown } =
+                { 10, "Vector3", Vector2.zero, { X = 0, Y = 0, Z = 0 } }
+
+            for _, value in invalidValues do
                 Assert.equal(
                     RequestValidator.isFiniteVector3(value),
                     false,

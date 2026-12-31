@@ -2,13 +2,14 @@
 
 # Roblox Engineering Lab
 
-An engineering portfolio for Roblox / Luau: a server-side enemy AI built from small, typed,
-testable modules, with its behavior, performance and limits measured and written down.
+An engineering portfolio for Roblox / Luau: a server-side enemy AI and a validated
+client-to-server skill request, built from small, typed, testable modules, with behavior,
+performance and limits measured and written down.
 
 ![Luau](https://img.shields.io/badge/Language-Luau%20--!strict-00A2FF)
 ![Rojo](https://img.shields.io/badge/Workflow-Rojo-7957D5)
-![Version](https://img.shields.io/badge/Version-v0.2.0-blue)
-![Tests](https://img.shields.io/badge/Tests-137%2F137%20%28Studio%29-brightgreen)
+![Version](https://img.shields.io/badge/Version-v0.3.0-blue)
+![Tests](https://img.shields.io/badge/Tests-192%2F192%20%28Studio%29-brightgreen)
 
 This is a technical demonstration of game systems, not a finished game.
 
@@ -19,8 +20,10 @@ This is a technical demonstration of game systems, not a finished game.
 | Enemy AI | FSM (`Idle` / `Chase` / `Attack` / `Search` / `Dead`), line of sight, target memory, pathfinding |
 | Concurrency | Cooperative cancellation, "latest wins" movement coordination, stale-result protection |
 | Combat | Server-side hit re-validation, cooldown, ForceField handling |
+| Networking | Rate limiting, input validation, server-side player identity and state cleanup |
+| Skill | Heal skill executed and cooled down by the server (Studio-only demo) |
 | Testability | Dependency injection for time, targets, path computation and movement |
-| Quality | 137 automated tests, StyLua, Selene, Luau strict type checking |
+| Quality | 192 automated tests, StyLua, Selene, Luau strict type checking |
 | Performance | Load measurement with up to 50 NPCs, raw data included |
 | Multiplayer | Scripted verification with 1 server and 2 clients in Studio |
 
@@ -93,23 +96,74 @@ stateDiagram-v2
 Module responsibilities, data flow and lifecycle rules are described in
 [docs/architecture.md](docs/architecture.md) (Japanese).
 
+## Network Security and Heal Skill
+
+The client sends only which skill it wants to use. The server decides whether it runs and
+how much it heals.
+
+```mermaid
+sequenceDiagram
+    participant C as Client (SkillDemo)
+    participant B as RemoteEventBinding
+    participant H as SecureRemoteHandler
+    participant S as SkillService
+
+    C->>B: FireServer("Heal")
+    Note over B: player is supplied by the engine
+    B->>H: handleRequest(player.UserId, ...)
+    Note over H: 1. rate limit<br/>2. exactly one argument<br/>3. string of 1-32 bytes
+    alt a check fails
+        Note over H: dropped, nothing executes
+    else all checks pass
+        H->>S: tryUseSkill(userId, skillId)
+        Note over S: known skill, living character, cooldown
+        S->>S: add 20 HP, up to MaxHealth
+    end
+    Note over C,S: no reply is sent; Health reaches the client by standard replication
+```
+
+| Module | Responsibility |
+|---|---|
+| [`RateLimiter`](src/Server/Network/RateLimiter.luau) | Token bucket; the demo allows a burst of 2 and refills 1 per second, per player |
+| [`RequestValidator`](src/Server/Network/RequestValidator.luau) | Type, range, size and finiteness checks |
+| [`RemoteRegistry`](src/Server/Network/RemoteRegistry.luau) | Creates or reuses a RemoteEvent; rejects invalid, duplicate and colliding names |
+| [`SecureRemoteHandler`](src/Server/Network/SecureRemoteHandler.luau) | Rate limit, argument count, validation, execution; catches errors |
+| [`RemoteEventBinding`](src/Server/Network/RemoteEventBinding.luau) | Connects one handler per remote and releases player state on leave |
+| [`SkillService`](src/Server/Skill/SkillService.luau) | `Heal`: +20 HP up to `MaxHealth`, 3 s cooldown, living characters only |
+
+The rate limit is checked first, so rejected requests also use up tokens.
+
+**Checked in Studio with two clients:** using the heal skill, and no healing from a wrong
+data type, an extra argument or an undefined skill.
+
+**Not recorded in detail:** the result of rate limiting over real remote traffic. The limit
+is covered by automated tests.
+
+These are application-level controls. They do not prevent vulnerabilities in the Roblox
+engine, the operating system or other platform components, including remote code execution
+(RCE). Threat model and limits: [Security Architecture](docs/security.md).
+
 ## Testing
 
-137 tests, all passing in a Roblox Studio server on 2026-12-28.
+192 tests, all passing in a Roblox Studio server.
 
 | Suite | Tests | Suite | Tests |
 |---|---:|---|---:|
-| EnemyController | 20 | TargetMemory | 10 |
+| EnemyController | 20 | RequestValidator | 11 |
 | EnemyBrain | 18 | PathFollower | 8 |
 | StateMachine | 14 | HumanoidMovement | 8 |
+| RateLimiter | 12 | SkillService | 8 |
 | AttackCooldown | 11 | WaypointCursor | 7 |
-| MovementCoordinator | 10 | DamageService | 5 |
-| NavigationSession | 10 | LineOfSight | 5 |
-| NavigationCancellation (integration) | 4 | CancellationToken | 4 |
-| PathPlanner | 3 | **Total** | **137** |
+| MovementCoordinator | 10 | RemoteRegistry | 6 |
+| NavigationSession | 10 | DamageService | 5 |
+| TargetMemory | 10 | LineOfSight | 5 |
+| SecureRemoteHandler | 10 | SkillNetwork (integration) | 5 |
+| NavigationCancellation (integration) | 4 | RemoteEventBinding | 3 |
+| CancellationToken | 4 | PathPlanner | 3 |
+| | | **Total** | **192** |
 
 ```text
-[TestRunner] Total: 137 | Passed: 137 | Failed: 0 | Load failed: 0
+[TestRunner] Total: 192 | Passed: 192 | Failed: 0 | Load failed: 0
 ```
 
 The suite mixes pure logic tests with tests that use real Humanoids and `PathfindingService`.
@@ -117,6 +171,7 @@ The suite mixes pure logic tests with tests that use real Humanoids and `Pathfin
 ## Performance
 
 50 R15 NPCs against 5 simulated targets, medians of three 30-second runs.
+Measured on v0.2.0; not measured again for v0.3.0.
 
 | Metric | 0 NPCs | 50 NPCs |
 |---|---:|---:|
@@ -139,7 +194,8 @@ Details and raw data: [docs/performance-baseline.md](docs/performance-baseline.m
 
 ## Multiplayer Verification
 
-Studio test with 1 server, 2 clients, real player characters and R15 enemies.
+Enemy AI verification, run on v0.2.0: a Studio test with 1 server, 2 clients, real player
+characters and R15 enemies.
 Ten scenarios cover detection, target switching, cancellation, occlusion, server damage,
 ForceField, death / respawn / leave, enemy removal, several enemies and client sync.
 No defect in the game code was found.
@@ -164,14 +220,15 @@ Details: [docs/multiplayer-validation.md](docs/multiplayer-validation.md) (Japan
 - A target that cannot be reached on foot is not handled specially.
 - Cancellation is cooperative: a movement that never returns blocks its coordinator.
 - No attack animations or animation-synchronized hit detection.
-- No client-to-server actions exist, so remote request validation is not implemented.
+- `Heal` is the only skill, and its demo runs in Studio only.
+- Rejected requests get no reply, and those stopped before `SkillService` are not logged.
+- Rate limit and cooldown state is removed on leave, so rejoining resets it.
 - "Server-authoritative" here means that AI and damage run on the server. It does not use
   Roblox's Server Authority (`AuthorityMode`) feature.
 
 ## Roadmap (not implemented)
 
-CI, object pooling, remote validation, inventory, skills, data persistence, UI and stage
-management.
+CI, object pooling, inventory, data persistence, UI and stage management.
 
 ## Getting Started
 
@@ -191,6 +248,9 @@ rojo serve default.project.json --port 34873             # then connect the plug
 rig named `TestEnemy` directly under `Workspace` (unanchored), put the spawn more than
 60 studs away, press Play and walk up to it. The enemy exposes its state in the `AIState`
 attribute.
+
+**Heal demo:** press Play, lower your character's health from the server, then press `H`.
+The server prints the result and the health before and after.
 
 **Benchmark and multiplayer scripts:** [tests/benchmarks](tests/benchmarks/README.md),
 [tests/multiplayer](tests/multiplayer/README.md) (Japanese). Neither runs on a normal Play.
@@ -215,13 +275,16 @@ The type check reports one known error: `TestRunner` loads test modules dynamica
 src/
   Server/
     Core/         StateMachine, CancellationToken
+    Network/      RateLimiter, RequestValidator, RemoteRegistry,
+                  SecureRemoteHandler, RemoteEventBinding
+    Skill/        SkillService
     Enemy/        EnemyController, EnemyBrain, EnemyConfig
     Combat/       AttackCooldown, DamageService
     Spatial/      LineOfSight, TargetMemory
     Navigation/   NavigationSession, MovementCoordinator, PathPlanner,
                   PathFollower, WaypointCursor, HumanoidMovement
   Shared/         Config
-  Client/         Main (startup only)
+  Client/         Main (startup), SkillDemo (heal input)
 tests/
   unit/           automated tests
   benchmarks/     load measurement
@@ -233,6 +296,7 @@ docs/             architecture, decisions, measurement reports
 
 - [Architecture](docs/architecture.md)
 - [Design Decisions](docs/design-decisions.md)
+- [Security Architecture](docs/security.md) ([日本語](docs/security.ja.md))
 - [Performance Baseline](docs/performance-baseline.md)
 - [Multiplayer Validation](docs/multiplayer-validation.md)
 - [Changelog](CHANGELOG.md)
